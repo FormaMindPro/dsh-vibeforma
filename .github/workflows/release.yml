@@ -76,7 +76,7 @@ jobs:
         run: |
           VERSION="${{ steps.v.outputs.version }}"
           if ! awk -v ver="$VERSION" '
-              index($0, "## [" ver "]") == 1 { insec=1; next }
+              $0 ~ ("^## \\[" ver "\\]") || $0 ~ ("^## " ver "($|[^0-9.])") { insec=1; next }
               /^## / { insec=0 }
               insec { print }
             ' CHANGELOG.md 2>/dev/null > release_notes.md || ! grep -q . release_notes.md; then
