@@ -1,0 +1,94 @@
+name: release
+
+# Publishes the plugin to npm from GitHub Actions with OIDC trusted publishing:
+# no NPM_TOKEN secret is stored anywhere. One-time setup on npmjs.com:
+# package Settings -> Trusted publishing -> GitHub Actions ->
+# organization FormaMindPro, repository dsh-vibeforma, workflow release.yml.
+#
+# Runs on a push to main that changes package.json or CHANGELOG.md, and on a
+# manual dispatch. Publishing is idempotent: a version already present on npm is
+# skipped, so re-running after a failure only finishes the remaining steps.
+# The release body comes from the "## [X.Y.Z]" section of CHANGELOG.md; a missing
+# section fails the run instead of creating a release without notes.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - package.json
+      - CHANGELOG.md
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-tags: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Use the npm CLI that supports trusted publishing
+        run: npm install --global npm@latest
+
+      - name: Read the version
+        id: v
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Run the gates
+        run: |
+          node --check index.js
+          node selftest.mjs
+
+      - name: Skip a version that is already on npm
+        id: npm
+        run: |
+          if npm view "@formamindpro/dsh-vibeforma@${{ steps.v.outputs.version }}" version >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish to npm
+        if: steps.npm.outputs.published == 'false'
+        run: npm publish --access public --provenance
+
+      - name: Skip a release that already exists
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "v${{ steps.v.outputs.version }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Extract the changelog section
+        id: notes
+        run: |
+          VERSION="${{ steps.v.outputs.version }}"
+          if ! awk -v ver="$VERSION" '
+              index($0, "## [" ver "]") == 1 { insec=1; next }
+              /^## / { insec=0 }
+              insec { print }
+            ' CHANGELOG.md 2>/dev/null > release_notes.md || ! grep -q . release_notes.md; then
+            echo "no CHANGELOG.md section (## [$VERSION]) - the changelog is part of publishing; add the section and push again" >&2
+            exit 1
+          fi
+
+      - name: Create the release
+        if: steps.check.outputs.exists == 'false'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.v.outputs.version }}
+          name: ${{ steps.v.outputs.version }}
+          generate_release_notes: true
+          body_path: release_notes.md
