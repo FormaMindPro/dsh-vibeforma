@@ -1,0 +1,57 @@
+- insert:
+    - id: speech-to-text
+      name: '@deepseek-ai/dsh-experimental-speech-to-text'
+      config:
+        defaultProvider: vibeforma
+        language: auto
+    - id: speech-to-text-vibeforma
+      name: '@formamindpro/dsh-vibeforma'
+      config:
+        endpoint: ''
+        token: ''
+    - id: api-speech-to-text
+      name: '@deepseek-ai/dsh-experimental-api-speech-to-text'
+    - id: ui-voice-input
+      name: '@deepseek-ai/dsh-experimental-client-ui-voice-input'
+    - id: vibeforma-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: vibeforma
+        transport: stdio
+        command: powershell.exe
+        args:
+          - '-NoProfile'
+          - '-NonInteractive'
+          - '-ExecutionPolicy'
+          - 'Bypass'
+          - '-Command'
+          - |-
+            $data = Join-Path $env:LOCALAPPDATA 'VibeForma'
+            $dir = $data
+            $loc = Join-Path $data 'location.json'
+            if (Test-Path $loc) {
+              try {
+                $json = Get-Content $loc -Raw | ConvertFrom-Json
+                if ($json.install_dir) { $dir = $json.install_dir }
+              } catch { }
+            }
+            $found = @(
+              (Join-Path $dir 'mcp.cmd'),
+              (Join-Path $dir 'app\mcp.cmd')
+            ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+            if (-not $found) {
+              [Console]::Error.WriteLine("VibeForma mcp.cmd not found under $dir")
+              exit 1
+            }
+            $info = New-Object System.Diagnostics.ProcessStartInfo
+            $info.FileName = $env:ComSpec
+            $info.Arguments = '/d /c "' + $found + '"'
+            $info.UseShellExecute = $false
+            $process = [System.Diagnostics.Process]::Start($info)
+            $process.WaitForExit()
+            exit $process.ExitCode
+        failOnStartupError: false
+        toolCallTimeoutMs: 3900000
+        reconnect:
+          enabled: true
+          maxAttempts: 10

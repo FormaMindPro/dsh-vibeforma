@@ -1,0 +1,53 @@
+{
+  "name": "@formamindpro/dsh-vibeforma",
+  "version": "1.0.1",
+  "type": "module",
+  "description": "VibeForma: microphone button in the chat, transcription tools and a setup master for one local endpoint",
+  "license": "MIT",
+  "os": [
+    "win32"
+  ],
+  "engines": {
+    "dsh": ">=0.2.2-rc.5 <0.3.0"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "speech-to-text",
+    "transcription",
+    "whisper",
+    "gigaam",
+    "dictation",
+    "voice"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/FormaMindPro/dsh-vibeforma"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "check": "node --check index.js",
+    "test": "node selftest.mjs",
+    "pack:dry": "npm pack --dry-run"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml",
+      "platforms": [
+        "win32"
+      ]
+    }
+  }
+}

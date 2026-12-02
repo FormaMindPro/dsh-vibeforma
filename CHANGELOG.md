@@ -1,0 +1,27 @@
+# Changelog
+
+## 1.0.1
+
+- A refused token is diagnosed instead of pasted: an HTTP 401 no longer prints the app's
+  HTML error page. The connection names the real cause - the app's `config.json` is
+  missing, has no `http_token`, or the token was rejected - and names the next action.
+- The plugin re-reads `location.json` and retries once when the app refuses the token,
+  because VibeForma regenerates its token on restart.
+- The setup master waits for the published token until its deadline instead of failing on
+  the first 401, so an app that is still starting is no longer reported as broken.
+- `location.json` that names a folder whose `config.json` is gone is reported as such, with
+  the folder it names, instead of an unreachable address.
+
+## 1.0.0
+
+- First public release: one VibeForma speech-to-text connection, the stock voice-input
+  microphone button, optional MCP tools for local audio and video files, and the setup master.
+- Visual setup master: the prepare button downloads the latest GitHub release, verifies
+  SHA256SUMS, unpacks it and opens the VibeForma installer window, where the person chooses
+  the folder, models and microphone. No model, target or device flags are passed.
+- After the installer exits the plugin picks the app up from `location.json`; a fresh install
+  that left the local API off gets `http_api` switched on in the app's own config, a restart,
+  and an automatic token pickup - no manual port or key.
+- Portable defaults: empty `endpoint` and `token`, `language: auto`, a Windows-only bundle
+  declaration, and an MCP launcher that reads the app's `location.json`, so a VibeForma
+  installed in any folder is found without editing the patch.

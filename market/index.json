@@ -1,0 +1,56 @@
+{
+  "format": 1,
+  "title": {
+    "en": "VibeForma",
+    "ru": "VibeForma"
+  },
+  "plugins": [
+    {
+      "name": "@formamindpro/dsh-vibeforma",
+      "title": {
+        "en": "VibeForma: voice and transcription",
+        "ru": "VibeForma: голос и расшифровка"
+      },
+      "description": {
+        "en": "Local speech-to-text for DeepSeek Harness: a microphone button in the chat and agent tools for audio and video files, backed by the VibeForma app on this machine. If VibeForma is missing, the setup master opens the app's own installer window (folder, models and microphone are chosen there), then connects automatically through location.json and turns the local API on. Windows only.",
+        "ru": "Локальная расшифровка речи для DeepSeek Harness: кнопка микрофона в чате и инструменты агента для аудио- и видеофайлов через приложение VibeForma на этой машине. Если VibeForma нет, мастер установки открывает штатное окно установщика (папка, модели и микрофон выбираются там), затем автоматически подключается по location.json и включает локальный API. Только Windows."
+      },
+      "icon": "icons/vibeforma.svg",
+      "repository": {
+        "url": "https://github.com/FormaMindPro/dsh-vibeforma"
+      },
+      "metadata": {
+        "keywords": [
+          "speech-to-text",
+          "transcription",
+          "whisper",
+          "gigaam",
+          "voice",
+          "dictation"
+        ]
+      },
+      "versions": [
+        {
+          "version": "1.0.1",
+          "publishTimestamp": 1796244000,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.5 <0.3.0"
+          }
+        },
+        {
+          "version": "1.0.0",
+          "publishTimestamp": 1796156256,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.5 <0.3.0"
+          }
+        }
+      ]
+    }
+  ]
+}

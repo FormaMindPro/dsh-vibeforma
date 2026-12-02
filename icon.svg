@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
+  <defs>
+    <linearGradient id="vfBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5145E5"/>
+      <stop offset="0.5" stop-color="#683EE6"/>
+      <stop offset="1" stop-color="#7F38E8"/>
+    </linearGradient>
+  </defs>
+  <rect width="36" height="36" rx="8" fill="url(#vfBg)"/>
+  <g fill="#FFFFFF">
+    <rect x="7.3" y="10.9" width="2.6" height="14.2" rx="1.3"/>
+    <rect x="12.1" y="5.4" width="2.6" height="25.3" rx="1.3"/>
+    <rect x="16.9" y="8.4" width="2.6" height="19" rx="1.3"/>
+    <rect x="21.7" y="3.3" width="2.6" height="29.4" rx="1.3"/>
+    <rect x="26.5" y="7" width="2.6" height="21.8" rx="1.3"/>
+    <rect x="31.2" y="11.2" width="2" height="13" rx="1"/>
+  </g>
+</svg>
