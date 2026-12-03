@@ -27,13 +27,53 @@
           - '-Command'
           - |-
             $data = Join-Path $env:LOCALAPPDATA 'VibeForma'
-            $dir = $data
-            $loc = Join-Path $data 'location.json'
-            if (Test-Path $loc) {
+            $canonical = Join-Path $data 'location.json'
+            $files = @()
+            if (Test-Path $canonical) { $files += $canonical }
+            if (Test-Path $data) {
+              Get-ChildItem -Path $data -Filter 'location.*.json' -File -ErrorAction SilentlyContinue |
+                Sort-Object Name | ForEach-Object { $files += $_.FullName }
+            }
+            function Read-Entry([string]$path) {
+              try { Get-Content $path -Raw | ConvertFrom-Json } catch { return $null }
+            }
+            function Test-Health([string]$baseUrl) {
               try {
-                $json = Get-Content $loc -Raw | ConvertFrom-Json
+                $target = $baseUrl.TrimEnd('/') + '/health'
+                $response = Invoke-WebRequest -UseBasicParsing -Uri $target -TimeoutSec 1 -ErrorAction Stop
+                return ([int]$response.StatusCode -eq 200)
+              } catch {
+                return $false
+              }
+            }
+            function Test-Alive($json) {
+              if (-not $json) { return $false }
+              if ($json.api -ne 'on') { return $false }
+              $pidValue = 0
+              if (-not [int]::TryParse([string]$json.pid, [ref]$pidValue)) { return $false }
+              if ($pidValue -le 0) { return $false }
+              try { $null = Get-Process -Id $pidValue -ErrorAction Stop } catch { return $false }
+              $port = 0
+              $base = ''
+              if ([int]::TryParse([string]$json.port, [ref]$port) -and $port -gt 0) {
+                $base = "http://127.0.0.1:$port"
+              } elseif ($json.base_url) {
+                $base = ([string]$json.base_url).TrimEnd('/') -replace '/v1$',''
+              }
+              if (-not $base) { return $false }
+              return (Test-Health $base)
+            }
+            $dir = $data
+            foreach ($file in $files) {
+              $json = Read-Entry $file
+              if (Test-Alive $json) {
                 if ($json.install_dir) { $dir = $json.install_dir }
-              } catch { }
+                break
+              }
+            }
+            if ($dir -eq $data) {
+              $json = Read-Entry $canonical
+              if ($json -and $json.install_dir) { $dir = $json.install_dir }
             }
             $found = @(
               (Join-Path $dir 'mcp.cmd'),

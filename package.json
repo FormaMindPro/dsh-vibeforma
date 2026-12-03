@@ -1,6 +1,6 @@
 {
   "name": "@formamindpro/dsh-vibeforma",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "type": "module",
   "description": "VibeForma: microphone button in the chat, transcription tools and a setup master for one local endpoint",
   "license": "MIT",

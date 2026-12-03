@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.2
+
+- Live instance discovery: reads both canonical `location.json` and `location.*.json`
+  sidecars, verifies live `pid`, non-empty `http_token` in the named `config.json`,
+  and `/health` within 700 ms; prefers canonical when both are live and reports when a
+  different live instance is used.
+- MCP launcher (`vibeforma-mcp` in `cordis.patch.yml`) checks `pid` liveness and `/health`
+  across `location.json` and `location.*.json` before choosing `install_dir`.
+
 ## 1.0.1
 
 - A refused token is diagnosed instead of pasted: an HTTP 401 no longer prints the app's

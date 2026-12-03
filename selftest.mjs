@@ -1254,6 +1254,122 @@ async function caseTokenRejected() {
   }
 }
 
+/** One location file for the discovery tests, with the config it names. */
+async function writeInstance(dir, name, { port, pid, token, configPath, installDir }) {
+  const appDir = join(dir, 'VibeForma')
+  await mkdir(appDir, { recursive: true })
+  const config = configPath || join(dir, `config-${port}.json`)
+  if (token !== undefined) {
+    await mkdir(dirname(config), { recursive: true })
+    await writeFile(config, JSON.stringify({ http_token: token }))
+  }
+  await writeFile(join(appDir, name), JSON.stringify({
+    schema: 2,
+    port,
+    api: 'on',
+    pid,
+    base_url: `http://127.0.0.1:${port}/v1`,
+    install_dir: installDir || join(dir, `app-${port}`),
+    config,
+  }))
+}
+
+/** A fetch that answers /health 200 only for the ports named as live. */
+function healthFetch(livePorts) {
+  const fetchImpl = async (url) => {
+    const parsed = new URL(String(url))
+    const port = Number(parsed.port)
+    if (parsed.pathname === '/health' && livePorts.includes(port)) {
+      return makeResponse({ status: 200, body: { ok: true } })
+    }
+    return makeResponse({ status: 404, body: { ok: false } })
+  }
+  return fetchImpl
+}
+
+async function caseDiscoverySidecarWhenCanonicalDead() {
+  const dir = await makeBase()
+  try {
+    const deadPid = 2147483647
+    await writeInstance(dir, 'location.json', {
+      port: 9301, pid: deadPid, token: 'canon-token', installDir: join(dir, 'installed'),
+    })
+    await writeInstance(dir, 'location.4242.json', {
+      port: 9302, pid: process.pid, token: 'side-token', installDir: join(dir, 'dev'),
+    })
+    const found = await plugin.readLocation({ LOCALAPPDATA: dir }, healthFetch([9302]))
+    assert.ok(found, 'a live sidecar is discovered')
+    assert.equal(found.base, 'http://127.0.0.1:9302', 'the live sidecar address is used')
+    assert.equal(found.token, 'side-token', 'the live sidecar token is used')
+    assert.match(String(found.note || ''), /VibeForma/, 'the other instance is reported')
+    assert.ok(String(found.note || '').includes(join(dir, 'dev')),
+      'the used install folder is named')
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+async function caseDiscoveryPrefersCanonical() {
+  const dir = await makeBase()
+  try {
+    await writeInstance(dir, 'location.json', {
+      port: 9311, pid: process.pid, token: 'canon-token', installDir: join(dir, 'installed'),
+    })
+    await writeInstance(dir, 'location.5252.json', {
+      port: 9312, pid: process.pid, token: 'side-token', installDir: join(dir, 'dev'),
+    })
+    const found = await plugin.readLocation({ LOCALAPPDATA: dir }, healthFetch([9311, 9312]))
+    assert.ok(found, 'a live instance is discovered')
+    assert.equal(found.base, 'http://127.0.0.1:9311', 'the canonical instance wins')
+    assert.equal(found.token, 'canon-token', 'the canonical token is used')
+    assert.equal(found.note, undefined, 'no other-instance note when canonical is used')
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+async function caseDiscoveryReusedPidSkipsForeign() {
+  const dir = await makeBase()
+  try {
+    await writeInstance(dir, 'location.json', {
+      port: 9321, pid: process.pid, token: 'canon-token', installDir: join(dir, 'installed'),
+    })
+    await writeInstance(dir, 'location.6262.json', {
+      port: 9322, pid: process.pid, token: 'side-token', installDir: join(dir, 'dev'),
+    })
+    const found = await plugin.readLocation({ LOCALAPPDATA: dir }, healthFetch([9322]))
+    assert.ok(found, 'the live candidate is discovered')
+    assert.equal(found.base, 'http://127.0.0.1:9322',
+      'a live pid whose /health is foreign is skipped')
+    assert.equal(found.token, 'side-token', 'the live candidate token is used')
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+async function caseDiscoveryRejectsBadConfig() {
+  const dir = await makeBase()
+  try {
+    await writeInstance(dir, 'location.json', {
+      port: 9331, pid: process.pid, installDir: join(dir, 'installed'),
+      configPath: join(dir, 'gone', 'config.json'),
+    })
+    await writeInstance(dir, 'location.7272.json', {
+      port: 9332, pid: process.pid, token: '', installDir: join(dir, 'empty'),
+    })
+    await writeInstance(dir, 'location.8282.json', {
+      port: 9333, pid: process.pid, token: 'good-token', installDir: join(dir, 'good'),
+    })
+    const found = await plugin.readLocation({ LOCALAPPDATA: dir }, healthFetch([9331, 9332, 9333]))
+    assert.ok(found, 'a live candidate is discovered')
+    assert.equal(found.base, 'http://127.0.0.1:9333',
+      'a missing config and an empty token are both rejected')
+    assert.equal(found.token, 'good-token', 'the usable token is used')
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
 const CASES = [
   ['one connection, location.json auto-read, no engine/model in /jobs', caseAutoLocation],
   ['manual 127.0.0.1:port address', caseManualAddress],
@@ -1263,6 +1379,10 @@ const CASES = [
   ['a 401 with no readable token names the missing config, not HTML', caseTokenMissingConfig],
   ['a 401 is retried once with the token re-read from location.json', caseTokenRefreshed],
   ['a 401 with a stale token names the rejected token', caseTokenRejected],
+  ['a dead canonical pid falls back to a live sidecar', caseDiscoverySidecarWhenCanonicalDead],
+  ['the canonical location wins when both instances are live', caseDiscoveryPrefersCanonical],
+  ['a reused pid with a foreign /health is skipped', caseDiscoveryReusedPidSkipsForeign],
+  ['a missing config or an empty token is rejected', caseDiscoveryRejectsBadConfig],
   ['SHA256SUMS parsing and the streaming hash', caseMasterSums],
   ['a bad checksum stops before extraction and is named', caseMasterIntegrity],
   ['an installed app is ready without one release byte', caseMasterPicksInstalledApp],

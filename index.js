@@ -60,6 +60,11 @@ const INSTALL_LOG_REFERENCE = '%LOCALAPPDATA%\\VibeForma\\logs\\install.log'
 const LOCATION_WAIT_S = 15
 const API_WAIT_S = 60
 const LOCATION_FRESH_S = 10 * 60
+const HEALTH_TIMEOUT_MS = 700
+const OTHER_INSTANCE_PREFIX = '\u043e\u0431\u043d\u0430\u0440\u0443\u0436\u0435\u043d '
+  + '\u0434\u0440\u0443\u0433\u043e\u0439 \u044d\u043a\u0437\u0435\u043c\u043f\u043b\u044f\u0440 '
+  + 'VibeForma \u0438\u0437 '
+const OTHER_INSTANCE_SUFFIX = '; \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0435\u0442\u0441\u044f '
 const LAUNCH_CMD = 'setup-launch.cmd'
 const LAUNCH_PS1 = 'setup-launch.ps1'
 const CODE_LINE = /^CODE:(-?\d+)$/
@@ -132,20 +137,44 @@ function isLocalBase(value) {
   }
 }
 
-/**
- * What the app on this machine publishes: address, token, api switch, and the
- * launcher, config, pid and install folder a fresh install needs.
- */
-async function readLocation(env = process.env) {
-  const base = env.LOCALAPPDATA || env.APPDATA || ''
-  if (!base) return undefined
-  const path = join(base, 'VibeForma', 'location.json')
-  let location
+/** Whether a published process id still names a live process. */
+function pidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false
   try {
-    location = JSON.parse(await readFile(path, 'utf8'))
-  } catch {
-    return undefined
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return Boolean(error && error.code === 'EPERM')
   }
+}
+
+/** Whether the instance at this address answers /health within a short timeout. */
+async function healthResponds(base, fetchImpl) {
+  if (!base) return false
+  const doFetch = fetchImpl || ((url, init) => globalThis.fetch(url, init))
+  const timeout = typeof AbortSignal !== 'undefined'
+    && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(HEALTH_TIMEOUT_MS)
+    : undefined
+  let timer
+  let signal = timeout
+  if (!signal) {
+    const controller = new AbortController()
+    timer = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS)
+    signal = controller.signal
+  }
+  try {
+    const response = await doFetch(`${base}/health`, { signal })
+    return Boolean(response && response.status === 200)
+  } catch {
+    return false
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+/** One published location file, with its token read from the named config. */
+async function describeLocation(path, location) {
   if (!location || typeof location !== 'object') return undefined
   const pid = Number(location.pid)
   const updated = Number(location.updated)
@@ -159,9 +188,8 @@ async function readLocation(env = process.env) {
     pid: Number.isInteger(pid) && pid > 0 ? pid : undefined,
     updated: Number.isFinite(updated) ? updated : undefined,
   }
-  if (location.api !== 'on') {
-    return { off: true, api: String(location.api || 'off'), ...details }
-  }
+  const off = location.api !== 'on'
+  const api = String(location.api || 'off')
   const port = Number(location.port)
   const address = Number.isInteger(port) && port > 0
     ? `http://127.0.0.1:${port}`
@@ -179,7 +207,79 @@ async function readLocation(env = process.env) {
       tokenProblem = error && error.code === 'ENOENT' ? 'config-missing' : 'config-unreadable'
     }
   }
-  return { off: false, api: 'on', ...details, base: address, token, tokenProblem }
+  return { off, api, ...details, base: address, token, tokenProblem }
+}
+
+/** The canonical location.json plus any location.<pid>.json sidecar files. */
+async function readLocationCandidates(directory) {
+  const canonical = join(directory, 'location.json')
+  let names = []
+  try {
+    names = await readdir(directory)
+  } catch {
+    names = []
+  }
+  const sidecars = names
+    .filter(name => /^location\..+\.json$/i.test(name))
+    .sort()
+    .map(name => join(directory, name))
+  const candidates = []
+  for (const path of [canonical, ...sidecars]) {
+    let location
+    try {
+      location = JSON.parse(await readFile(path, 'utf8'))
+    } catch {
+      continue
+    }
+    if (location && typeof location === 'object') {
+      candidates.push({ path, canonical: path === canonical, location })
+    }
+  }
+  return candidates
+}
+
+/**
+ * What the app on this machine publishes: address, token, api switch, and the
+ * launcher, config, pid and install folder a fresh install needs.
+ *
+ * Every instance publishes its own location.<pid>.json sidecar; the canonical
+ * location.json is the preferred one. A candidate is live only when its pid is
+ * alive, its config holds a non-empty token and /health answers 200. The first
+ * live candidate wins, the canonical one first. When no candidate is live the
+ * canonical file (or the first one) is returned unchanged, so an old plugin
+ * and a freshly installed app still see the same fields as before.
+ */
+export async function readLocation(env = process.env, fetchImpl) {
+  const base = env.LOCALAPPDATA || env.APPDATA || ''
+  if (!base) return undefined
+  const directory = join(base, 'VibeForma')
+  const published = await readLocationCandidates(directory)
+  if (!published.length) return undefined
+  const described = []
+  for (const candidate of published) {
+    const details = await describeLocation(candidate.path, candidate.location)
+    if (details) described.push({ ...details, canonical: candidate.canonical })
+  }
+  if (!described.length) return undefined
+  const live = []
+  for (const item of described) {
+    if (item.off) continue
+    if (!item.pid || !pidAlive(item.pid)) continue
+    if (item.tokenProblem) continue
+    if (!(await healthResponds(item.base, fetchImpl))) continue
+    live.push(item)
+  }
+  const canonical = described.find(item => item.canonical)
+  let chosen = live.find(item => item.canonical) || live[0]
+  if (!chosen) chosen = canonical || described[0]
+  const result = { ...chosen }
+  delete result.canonical
+  if (live.length && canonical && canonical !== chosen
+    && canonical.install_dir && canonical.install_dir !== chosen.install_dir) {
+    result.note = OTHER_INSTANCE_PREFIX + canonical.install_dir
+      + OTHER_INSTANCE_SUFFIX + chosen.install_dir
+  }
+  return result
 }
 
 /** Why the app's token is not usable, in the words the person can act on. */
@@ -970,10 +1070,20 @@ async function probeService(config, options) {
       continue
     }
     if (probe.kind === 'ready' || probe.kind === 'loading') {
-      return { ...probe, configured: Boolean(configured), local: isLocalBase(candidate.base) }
+      return {
+        ...probe,
+        configured: Boolean(configured),
+        local: isLocalBase(candidate.base),
+        note: location && location.note,
+      }
     }
     if (!answered) {
-      answered = { ...probe, configured: Boolean(configured), local: isLocalBase(candidate.base) }
+      answered = {
+        ...probe,
+        configured: Boolean(configured),
+        local: isLocalBase(candidate.base),
+        note: location && location.note,
+      }
     }
   }
   if (answered) return answered
@@ -1070,7 +1180,10 @@ export function createPreparation(options = {}) {
   function applyProbe(probe, background) {
     if (probe.kind === 'ready') {
       onFacts(probe.facts)
-      setState({ phase: 'ready' })
+      setState({
+        phase: 'ready',
+        ...(probe.note ? { message: probe.note, note: probe.note } : {}),
+      })
       return
     }
     if (probe.kind === 'loading') {
