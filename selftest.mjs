@@ -1091,16 +1091,23 @@ async function casePublicManifest() {
   assert.ok(CYRILLIC.test(await readFile(join(PLUGIN_ROOT, 'README.ru.md'), 'utf8')),
     'the Russian README is the translation')
   for (const [language, relative] of [['en', 'docs/DETAIL.md'], ['ru', 'docs/DETAIL.ru.md']]) {
-    const lines = (await readFile(join(PLUGIN_ROOT, relative), 'utf8'))
-      .split('\n').map(line => line.trim()).filter(Boolean)
-    assert.equal(lines.length, 1, `the ${language} detail document is one image line`)
+    const text = await readFile(join(PLUGIN_ROOT, relative), 'utf8')
+    const lines = text.split('\n').map(line => line.trim()).filter(Boolean)
     const image = /^!\[([^\]]+)\]\(([^)]+)\)$/.exec(lines[0])
-    assert.ok(image, `the ${language} detail line is one image with alt text`)
+    assert.ok(image, `the ${language} detail document opens with one image with alt text`)
     assert.ok(image[1].trim().length > 10, `the ${language} image alt text is meaningful`)
     assert.ok(existsSync(join(PLUGIN_ROOT, 'docs', image[2])),
       `the ${language} image sits beside its document`)
     assert.ok(language === 'ru' || !CYRILLIC.test(image[1]),
       'the English alt text is English')
+    assert.ok(lines.length > 4, `the ${language} detail document describes the plugin`)
+    assert.ok(text.length < 4000, `the ${language} detail document stays a page, not a manual`)
+    assert.match(text, /https:\/\/vibeforma\.pro\//,
+      `the ${language} detail document links the app site`)
+    assert.match(text, /github\.com\/FormaMindPro\/vibeforma/,
+      `the ${language} detail document links the app sources`)
+    assert.ok(language === 'ru' || !CYRILLIC.test(text),
+      'English is the base language of the detail document')
   }
   const patch = await readFile(join(PLUGIN_ROOT, 'cordis.patch.yml'), 'utf8')
   assert.match(patch, /name: '@formamindpro\/dsh-vibeforma'/,

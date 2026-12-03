@@ -12,6 +12,22 @@
 Аудио не покидает машину. Ключ хранится не в плагине, а в конфигурации самого
 VibeForma; в пакете нет ни ключей, ни машинных путей.
 
+## Что такое VibeForma
+
+[VibeForma](https://vibeforma.pro/ru/introduction/) — бесплатное приложение
+голосовой диктовки для Windows с открытым исходным кодом (MIT): нажмите
+`Ctrl+Alt+Space`, говорите, и текст появляется там, где стоит курсор. Речь
+распознаётся на машине движками Whisper или GigaAM, файлы аудио и видео
+транскрибируются, а локальный HTTP API приложения — то, к чему подключается этот
+плагин. Установка одной командой (PowerShell):
+
+```
+irm https://raw.githubusercontent.com/FormaMindPro/vibeforma/main/install.ps1 | iex
+```
+
+Документация: [что это](https://vibeforma.pro/ru/introduction/) · [быстрый старт](https://vibeforma.pro/ru/quickstart/) · [локальный API](https://vibeforma.pro/ru/local-api/) ·
+исходники: [github.com/FormaMindPro/vibeforma](https://github.com/FormaMindPro/vibeforma).
+
 ## Требования
 
 - **Windows 10/11** (пакет объявляет `"os": ["win32"]`);

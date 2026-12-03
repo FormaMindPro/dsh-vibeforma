@@ -12,6 +12,21 @@ A DeepSeek Harness plugin that connects the local **VibeForma** app to the chat:
 Audio never leaves the machine. The token lives in VibeForma's own configuration,
 not in the plugin; the package carries no keys and no machine paths.
 
+## About VibeForma
+
+[VibeForma](https://vibeforma.pro/introduction/) is a free, open-source (MIT)
+local dictation app for Windows: press `Ctrl+Alt+Space`, speak, and the text
+appears where the cursor stands. It recognises speech on the machine with Whisper
+or GigaAM, transcribes audio and video files, and exposes the local HTTP API this
+plugin connects to. Install it in one line (PowerShell):
+
+```
+irm https://raw.githubusercontent.com/FormaMindPro/vibeforma/main/install.ps1 | iex
+```
+
+Docs: [what it is](https://vibeforma.pro/introduction/) · [quick start](https://vibeforma.pro/quickstart/) · [local API](https://vibeforma.pro/local-api/) ·
+sources: [github.com/FormaMindPro/vibeforma](https://github.com/FormaMindPro/vibeforma).
+
 ## Requirements
 
 - **Windows 10/11** (the package declares `"os": ["win32"]`);

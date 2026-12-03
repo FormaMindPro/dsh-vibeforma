@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.4
+
+- The plugin page now says what VibeForma itself is and links the app: the site
+  (`vibeforma.pro`) with introduction, quick start and installation, the sources
+  on GitHub, the one-line installer and the local API page. The detail documents
+  carry a short "About VibeForma" section in both languages, the READMEs carry it
+  too.
+- `homepage` points at `https://vibeforma.pro/` in the manifest and in the market
+  index entry, so the app site is reachable from the card.
+
 ## 1.0.3
 
 - Localized the bundle the DSH way: English is the base, Russian is a translation.
