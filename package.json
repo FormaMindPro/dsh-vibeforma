@@ -1,6 +1,6 @@
 {
   "name": "@formamindpro/dsh-vibeforma",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "type": "module",
   "description": "VibeForma: microphone button in the chat, transcription tools and a setup master for one local endpoint",
   "license": "MIT",
@@ -32,8 +32,10 @@
     "index.js",
     "cordis.patch.yml",
     "locale/*.json",
+    "docs",
     "icon.svg",
     "README.md",
+    "README.ru.md",
     "LICENSE",
     "CHANGELOG.md"
   ],

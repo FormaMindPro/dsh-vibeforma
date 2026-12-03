@@ -1039,9 +1039,11 @@ async function caseMasterLauncherScript() {
 const WINDOWS_DRIVE = /(?:^|[^A-Za-z0-9+.-])[A-Za-z]:[\\/]/m
 const UNIX_HOME = /(?:^|[^A-Za-z0-9])[\\/](?:Users|home)[\\/]/m
 const TOKEN_VALUE = /\btoken\s*[:=]\s*['"]([^'"]{8,})['"]/i
+const CYRILLIC = /[\u0400-\u04FF]/
 const ASCII_FILES = ['index.js', 'selftest.mjs', 'cordis.patch.yml', 'package.json']
 const PUBLIC_FILES = ['index.js', 'cordis.patch.yml', 'locale/en.json', 'locale/ru.json',
-  'icon.svg', 'README.md', 'LICENSE', 'CHANGELOG.md', 'package.json']
+  'icon.svg', 'README.md', 'README.ru.md', 'LICENSE', 'CHANGELOG.md', 'package.json',
+  'docs/DETAIL.md', 'docs/DETAIL.ru.md', 'docs/preview.svg']
 
 async function casePublicManifest() {
   const manifest = JSON.parse(await readFile(join(PLUGIN_ROOT, 'package.json'), 'utf8'))
@@ -1064,7 +1066,7 @@ async function casePublicManifest() {
   assert.deepEqual(manifest.dsh.bundle.platforms, ['win32'],
     'Windows-only at the DSH level, not only in npm')
   assert.deepEqual([...manifest.files].sort(), [
-    'CHANGELOG.md', 'LICENSE', 'README.md', 'cordis.patch.yml',
+    'CHANGELOG.md', 'LICENSE', 'README.md', 'README.ru.md', 'cordis.patch.yml', 'docs',
     'icon.svg', 'index.js', 'locale/*.json',
   ].sort(), 'the packed file list')
   assert.ok(!manifest.files.includes('endpoint.txt'), 'no endpoint.txt in the package')
@@ -1075,8 +1077,30 @@ async function casePublicManifest() {
       await readFile(join(PLUGIN_ROOT, 'locale', `${language}.json`), 'utf8'))
     assert.ok(locale.meta && String(locale.meta.title || '').trim(),
       `the ${language} title`)
-    assert.ok(String((locale.meta && locale.meta.description) || '').trim().length > 200,
-      `the ${language} description covers the capability`)
+    const description = String((locale.meta && locale.meta.description) || '').trim()
+    assert.ok(description.length > 80, `the ${language} description names the capability`)
+    assert.ok(description.length < 600, `the ${language} description stays readable in the card`)
+    assert.ok(!/<[a-z!/]/i.test(description), `the ${language} description carries no markup`)
+    assert.match(String((locale.meta && locale.meta.detail) || ''), /^docs\/DETAIL[^/]*\.md$/,
+      `the ${language} detail document is declared`)
+    assert.ok(existsSync(join(PLUGIN_ROOT, locale.meta.detail)),
+      `the ${language} detail document exists`)
+  }
+  assert.ok(!CYRILLIC.test(await readFile(join(PLUGIN_ROOT, 'README.md'), 'utf8')),
+    'English is the base language of the README')
+  assert.ok(CYRILLIC.test(await readFile(join(PLUGIN_ROOT, 'README.ru.md'), 'utf8')),
+    'the Russian README is the translation')
+  for (const [language, relative] of [['en', 'docs/DETAIL.md'], ['ru', 'docs/DETAIL.ru.md']]) {
+    const lines = (await readFile(join(PLUGIN_ROOT, relative), 'utf8'))
+      .split('\n').map(line => line.trim()).filter(Boolean)
+    assert.equal(lines.length, 1, `the ${language} detail document is one image line`)
+    const image = /^!\[([^\]]+)\]\(([^)]+)\)$/.exec(lines[0])
+    assert.ok(image, `the ${language} detail line is one image with alt text`)
+    assert.ok(image[1].trim().length > 10, `the ${language} image alt text is meaningful`)
+    assert.ok(existsSync(join(PLUGIN_ROOT, 'docs', image[2])),
+      `the ${language} image sits beside its document`)
+    assert.ok(language === 'ru' || !CYRILLIC.test(image[1]),
+      'the English alt text is English')
   }
   const patch = await readFile(join(PLUGIN_ROOT, 'cordis.patch.yml'), 'utf8')
   assert.match(patch, /name: '@formamindpro\/dsh-vibeforma'/,

@@ -1,146 +1,148 @@
-# VibeForma: голос и расшифровка
+# VibeForma: voice and transcription
 
-Плагин DeepSeek Harness, который подключает локальное приложение **VibeForma** к чату:
+A DeepSeek Harness plugin that connects the local **VibeForma** app to the chat:
 
-- **кнопка микрофона** в панели чата (между выбором модели и «Отправить»):
-  запись → «Стоп» → текст в черновике;
-- **инструменты агента** для локальных аудио- и видеофайлов:
+- **microphone button** in the chat composer (between the model selector and "Send"):
+  record → "Stop" → text in the draft;
+- **agent tools** for local audio and video files:
   `mcp__vibeforma__vibeforma_capabilities`, `..._transcribe_file`, `..._job_status`
-  (необязательная строка MCP в комплекте);
-- **мастер установки**, если приложение ещё не установлено на этой машине.
+  (the optional MCP row that ships with the bundle);
+- **setup master** when the app is not installed on this machine yet.
 
-Аудио не покидает машину. Ключ хранится не в плагине, а в конфигурации самого
-VibeForma; в пакете нет ни ключей, ни машинных путей.
+Audio never leaves the machine. The token lives in VibeForma's own configuration,
+not in the plugin; the package carries no keys and no machine paths.
 
-## Требования
+## Requirements
 
-- **Windows 10/11** (пакет объявляет `"os": ["win32"]`);
-- **DeepSeek Harness** `>=0.2.2-rc.5 <0.3.0` (`engines.dsh` проверяется при
-  установке и старте);
-- **VibeForma** запущен, в его настройках («ИИ и автоматизация») включён
-  «Разрешить локальный API для форм»;
-- **Python 3.11+** — только для мастера установки, если приложения на машине ещё
-  нет;
-- сеть — только на шаге подготовки мастера (скачивание релиза с GitHub).
+- **Windows 10/11** (the package declares `"os": ["win32"]`);
+- **DeepSeek Harness** `>=0.2.2-rc.5 <0.3.0` (`engines.dsh` is checked on install
+  and start);
+- **VibeForma** running, with "Allow the local API for forms" enabled in its
+  settings ("AI and automation");
+- **Python 3.11+** — only for the setup master, when the app is not on the
+  machine yet;
+- network — only for the master's prepare step (downloading a GitHub release).
 
-## Установка
+## Installation
 
-**Из npm** (после публикации пакета):
+**From npm** (after the package is published):
 
 ```
 dsh plugin --profile <profile> add @formamindpro/dsh-vibeforma
 ```
 
-или в DSH: **Plugins → Add plugin** → имя пакета.
+or in DSH: **Plugins → Add plugin** → the package name.
 
-**Из tarball**:
+**From a tarball**:
 
 ```
 npm pack
-dsh plugin --profile <profile> add ./formamindpro-dsh-vibeforma-1.0.0.tgz
+dsh plugin --profile <profile> add ./formamindpro-dsh-vibeforma-1.0.3.tgz
 ```
 
-**Из индекса маркета**: включите **Plugins → Experimental plugins → Custom
-plugin indexes**, затем **Discover → Add index source** и вставьте URL
-`index.json`. Файлы индекса лежат рядом с пакетом в `market/` (`index.json` и
-`icons/vibeforma.svg`) и в npm-пакет не входят.
+**From the market index**: enable **Plugins → Experimental plugins → Custom
+plugin indexes**, then **Discover → Add index source** and paste the `index.json`
+URL. The index files live next to the package in `market/` (`index.json` and
+`icons/vibeforma.svg`) and are not part of the npm package.
 
-После установки откройте **Plugins** и проверьте строку комплекта: название,
-описание и иконка должны читаться, диагностик быть не должно. Выключение
-комплекта убирает кнопку микрофона и файловые инструменты; приложение и его
-данные не затрагиваются.
+After installing, open **Plugins** and check the bundle row: the title,
+description and icon must render, and there must be no diagnostics. Disabling the
+bundle removes the microphone button and the file tools; the app and its data
+stay untouched.
 
-## Настройка
+## Configuration
 
-Поля строки плагина (в `cordis.patch.yml` или в настройках профиля):
+Fields of the plugin row (in `cordis.patch.yml` or in the profile settings):
 
-| Поле | По умолчанию | Значение |
+| Field | Default | Meaning |
 | --- | --- | --- |
-| `endpoint` | `''` | Адрес VibeForma: `IP:порт` или URL. Пусто — приложение на этой машине. |
-| `token` | `''` | Ключ API для явного или нелокального адреса. Для локального приложения не нужен: ключ читается из его конфигурации. |
+| `endpoint` | `''` | VibeForma address: `IP:port` or a URL. Empty means the app on this machine. |
+| `token` | `''` | API token for an explicit or non-local address. Not needed for a local app: the token is read from its configuration. |
 
-Выбора моделей и микрофона в строке плагина нет: их выбирают в окне установщика
-VibeForma при первой установке (см. «Мастер установки»).
+There is no model or microphone choice on the plugin row: they are chosen in the
+VibeForma installer window on first install (see "Setup master").
 
-Строка штатного голосового ввода в комплекте ставит `language: auto`: язык
-берётся из настроек приложения. Языки подключения — `auto` плюс набор активного
-движка.
+The stock voice-input row in the bundle sets `language: auto`: the language comes
+from the app's settings. The connection's languages are `auto` plus the active
+engine's set.
 
-**Откуда берётся адрес.** По первому найденному: поле `endpoint`; переменная
-окружения `VIBEFORMA_URL`; адрес приложения на этой машине из
-`%LOCALAPPDATA%\VibeForma\location.json` (включая реально занятый порт; `8787`
-— только значение по умолчанию). Ключ — поле `token` или `VIBEFORMA_TOKEN`; для
-приложения на этой машине ключ читается из его конфигурации. Явный нелокальный
-адрес требует `token`.
+**Where the address comes from.** The first match wins: the `endpoint` field; the
+`VIBEFORMA_URL` environment variable; the address of the app on this machine from
+`%LOCALAPPDATA%\VibeForma\location.json` (including the port actually in use;
+`8787` is only the default). The token is the `token` field or `VIBEFORMA_TOKEN`;
+for a local app the token is read from its configuration. An explicit non-local
+address requires a `token`.
 
-**Если приложение ответило 401.** Плагин один раз перечитывает `location.json` и
-повторяет запрос: приложение генерирует новый ключ при перезапуске. Если ключ так
-и не принят, сообщение называет настоящую причину — `config.json` приложения
-отсутствует по пути из `location.json`, в нём нет `http_token` или ключ не
-совпал, — и что сделать: перезапустить VibeForma, чтобы она заново опубликовала
-`location.json`, либо задать `token` в настройках подключения. HTML-страница
-ошибки приложения в сообщение не попадает.
+**When the app answers 401.** The plugin re-reads `location.json` once and
+repeats the request: the app generates a new token on restart. If the token is
+still rejected, the message names the real cause — the app's `config.json` is
+missing at the path from `location.json`, has no `http_token`, or the token did
+not match — and what to do: restart VibeForma so it publishes `location.json`
+again, or set `token` in the connection settings. The app's HTML error page never
+ends up in the message.
 
-## Одно подключение
+## One connection
 
-Подключение «VibeForma» одно, независимо от движков и моделей. Выбора движка и
-модели на нём нет: каждая запись уходит в **активный движок диктовки** и его
-**модель по умолчанию**, как они выбраны в настройках VibeForma. И Whisper, и
-GigaAM отвечают через одно и то же АПИ `/jobs`.
+There is one "VibeForma" connection, independent of engines and models. It has no
+engine or model choice: every recording goes to the **active dictation engine**
+and its **default model**, exactly as chosen in the VibeForma settings. Both
+Whisper and GigaAM answer through the same `/jobs` API.
 
-Активную пару плагин читает из `GET /capabilities` и показывает в названии:
+The plugin reads the active pair from `GET /capabilities` and shows it in the
+connection title:
 
 ```
 VibeForma — Whisper: large-v3-turbo
 VibeForma — GigaAM (RU/EN): v3_e2e_rnnt
 ```
 
-Недоступный движок называется причиной (`engine_not_installed`,
-`weights_missing`, `load_failed`, `engine_not_ready` и т. д.) и никогда не
-подменяется другим.
+An unavailable engine is named as the cause (`engine_not_installed`,
+`weights_missing`, `load_failed`, `engine_not_ready` and so on) and is never
+silently replaced by another one.
 
-## Мастер установки
+## Setup master
 
-Пока VibeForma не отвечает ни по автоподхвату `location.json`, ни по адресу
-`127.0.0.1:8787`, подключение объявляет состояние **«не подготовлено»**
-(`unprepared`). Щелчок по микрофону ведёт на страницу голосового плагина, где
-карточка VibeForma показывает мастер: шаги, кнопку подготовки и отмену.
+While VibeForma answers neither through the `location.json` discovery nor at
+`127.0.0.1:8787`, the connection reports the state **"unprepared"**
+(`unprepared`). Clicking the microphone opens the voice plugin page, where the
+VibeForma card shows the master: the steps, the prepare button and cancel.
 
-**Плагин скачивает только по нажатию кнопки подготовки.** Установленный
-VibeForma подхватывается сразу и переходит в `ready` без скачивания.
+**The plugin downloads only after the prepare button is pressed.** An already
+installed VibeForma is picked up immediately and goes to `ready` without any
+download.
 
-Шаги мастера:
+The master's steps:
 
-1. **check** — адрес, Python 3.11+;
-2. **model** — последний релиз с GitHub (`VibeForma-<version>.zip`) и
-   `SHA256SUMS`, сверка SHA-256, распаковка во временный каталог; байты
-   загрузки архива показываются здесь;
-3. **verify** — открывается **штатное окно установщика VibeForma**: человек
-   сам выбирает папку установки, модели и микрофон и видит ход установки.
-   Плагин не передаёт флаги `--target`, `--models` или `--input-device` и ждёт
-   окно без таймаута. После выхода установщика плагин подхватывает
-   `location.json`; если свежая установка оставила локальный API выключенным,
-   мастер останавливает только свежий опубликованный процесс, включает
-   `http_api` в собственном `config.json` приложения (ключ не трогается),
-   перезапускает приложение и ждёт до 60 секунд;
-4. **load** — `/capabilities` готов, подключение переходит в `ready`.
+1. **check** — the address, Python 3.11+;
+2. **model** — the latest release from GitHub (`VibeForma-<version>.zip`) and
+   `SHA256SUMS`, SHA-256 verification, unpacking into a temporary folder; the
+   download bytes are shown here;
+3. **verify** — the **stock VibeForma installer window** opens: the person
+   chooses the install folder, models and microphone and sees the installation
+   progress. The plugin passes no `--target`, `--models` or `--input-device`
+   flags and waits for the window with no timeout. After the installer exits the
+   plugin picks up `location.json`; if the fresh install left the local API off,
+   the master stops only the fresh published process, switches `http_api` on in
+   the app's own `config.json` (the token stays untouched), restarts the app and
+   waits up to 60 seconds;
+4. **load** — `/capabilities` is ready and the connection goes to `ready`.
 
-Каталог установки по умолчанию — `%LOCALAPPDATA%\VibeForma` (его предлагает
-сам установщик); админских прав, записи в системные каталоги и правки `PATH`
-мастер не требует. Порт и ключ API не вводятся вручную: плагин читает их из
-`location.json` и `config.json` приложения.
+The default install folder is `%LOCALAPPDATA%\VibeForma` (the installer itself
+suggests it); the master needs no admin rights, no writes to system folders and
+no `PATH` edits. The port and API token are never typed by hand: the plugin reads
+them from the app's `location.json` and `config.json`.
 
-Отмена в окне установщика оставляет всё как есть и показывает состояние
-`cancelled`; отмена подготовки в плагине убивает дерево процесса PowerShell
-(`taskkill /T`) и убирает временный каталог. Причина отказа называется: нет
-Python 3.11+, нет сети или DNS, GitHub ответил HTTP-статусом, SHA-256 не
-сошёлся, установщик остановился на шаге, сервис не запустился. Лог установщика —
-`%LOCALAPPDATA%\VibeForma\logs\install.log`.
+Cancelling in the installer window leaves everything as it is and reports
+`cancelled`; cancelling the prepare step in the plugin kills the PowerShell
+process tree (`taskkill /T`) and removes the temporary folder. A refusal names its
+cause: no Python 3.11+, no network or DNS, GitHub answered with an HTTP status,
+SHA-256 did not match, the installer stopped at a step, the service did not
+start. The installer log is `%LOCALAPPDATA%\VibeForma\logs\install.log`.
 
-## Инструменты MCP
+## MCP tools
 
-Комплект включает строку `vibeforma-mcp` (`@deepseek-ai/dsh-mcp-client`) с
-запускателем, который сам находит приложение:
+The bundle includes the `vibeforma-mcp` row (`@deepseek-ai/dsh-mcp-client`) with a
+launcher that finds the app by itself:
 
 ```yaml
 command: powershell.exe
@@ -148,76 +150,89 @@ args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command'
 failOnStartupError: false
 ```
 
-Запускатель читает `%LOCALAPPDATA%\VibeForma\location.json`, берёт оттуда
-`install_dir` и стартует `mcp.cmd` из этой папки (или из её `app\` для
-разработческого дерева). Поэтому плагин работает и когда VibeForma
-установлена в нестандартную папку — вручную путь указывать не нужно.
-`mcp.cmd` создаётся установщиком VibeForma и сам находит `.venv` рядом или на
-уровень выше. `failOnStartupError: false` означает: отсутствующий запускатель
-логируется, но не блокирует запуск DSH.
+The launcher reads `%LOCALAPPDATA%\VibeForma\location.json`, takes `install_dir`
+from it and starts `mcp.cmd` from that folder (or from its `app\` for a
+development tree). That is why the plugin also works when VibeForma is installed
+into a non-standard folder — no path has to be typed manually. `mcp.cmd` is
+created by the VibeForma installer and finds `.venv` next to it or one level up.
+`failOnStartupError: false` means a missing launcher is logged but never blocks
+DSH startup.
 
-После подключения инструменты видны модели как `mcp__vibeforma__*`. Файловые
-задания идут к приложению через `mcp.cmd` и `location.json`; микрофон — по
-адресу из настроек строки.
+Once connected, the tools are visible to the model as `mcp__vibeforma__*`. File
+jobs go to the app through `mcp.cmd` and `location.json`; the microphone uses the
+address from the row's settings.
 
-## Приватность и сеть
+## Localization
 
-- Аудио и расшифровки обрабатываются **локально** приложением VibeForma; плагин
-  не отправляет их никуда, кроме заданного адреса.
-- Если задан явный нелокальный `endpoint`, аудио уйдёт туда — это ваш выбор.
-- Сеть нужна только мастеру подготовки: `api.github.com` и загрузка релиза с
-  GitHub; никакой телеметрии и фоновых запросов нет.
-- Ключ API не пишется в пакет, конфиг пакета, логи и README; в коде он
-  маскируется при логировании.
+The plugin card follows the DSH UI language: `locale/en.json` is the base and
+`locale/ru.json` is the Russian translation; a missing translation falls back to
+English. The long-form documentation is the same way: `README.md` is English,
+`README.ru.md` is Russian, and the plugin page shows `docs/DETAIL.md` (or
+`docs/DETAIL.ru.md`) from `meta.detail`. The runtime messages in `index.js` are
+English only.
 
-## Ограничения
+## Privacy and network
 
-- Одна запись — до 2 минут и 4 МБ (лимиты `api-speech-to-text`). Дольше —
-  файлом через инструмент: до 4096 МБ и 6 часов, синхронный потолок 900 с.
-- Микрофон в браузере работает только на `localhost`/HTTPS и требует
-  разрешения ОС; запись прерывается, если окно теряет фокус.
-- Пока идёт диктовка в самом VibeForma, файловое задание ждёт (приоритет
-  диктовки).
-- Плагин только для Windows; macOS и Linux пакет не устанавливает.
+- Audio and transcripts are processed **locally** by the VibeForma app; the plugin
+  does not send them anywhere except the configured address.
+- If an explicit non-local `endpoint` is set, audio goes there — that is your
+  choice.
+- The network is needed only by the prepare master: `api.github.com` and the
+  release download from GitHub; there is no telemetry and no background requests.
+- The API token is never written into the package, the package config, logs or
+  the README; in code it is masked when logged.
 
-## Разработка и проверка
+## Limitations
 
-`selftest.mjs` проверяет плагин без живого сервиса — на подставном хосте,
-подставных запросах и временном `LOCALAPPDATA`:
+- One recording is limited to 2 minutes and 4 MB (`api-speech-to-text` limits).
+  Longer material goes through the file tool: up to 4096 MB and 6 hours, with a
+  synchronous ceiling of 900 s.
+- The microphone in the browser works only on `localhost`/HTTPS and needs an OS
+  permission; recording stops when the window loses focus.
+- While VibeForma itself is dictating, a file job waits (the dictation priority).
+- The plugin is Windows only; the package does not install on macOS or Linux.
+
+## Development and verification
+
+`selftest.mjs` checks the plugin without a live service — on a stand-in host,
+stand-in requests and a temporary `LOCALAPPDATA`:
 
 ```
 node project/extensions/dsh/vibeforma/selftest.mjs
 ```
 
-Случаи: одно подключение; автоподхват адреса и ключа из `location.json`; ручной
-`127.0.0.1:<порт>`; отсутствие полей `engine` и `model` в теле `/jobs`;
-именованный отказ без подмены движка; сохранение пары при загрузке модели;
-остановленный сервис; `install.py` без флагов модели, папки и микрофона;
-`SHA256SUMS` и потоковый SHA-256; установленное приложение — `ready`
-и ноль байт; подсказка `127.0.0.1:8787`; отмена подготовки; отмена в окне
-установщика (`cancelled`); ненулевой код установщика; строка
-`[step] Launch the service` без `location.json` — отказ; `api: "off"` после
-свежей установки — включение `http_api`, перезапуск и `ready`; свежесть `pid`
-(старый `location.json` процесс не останавливает); ключ не попадает в
-состояние подготовки; скрипты запуска без `-Wait` и разбор `CODE:`.
-Дополнительно проверяются публичный манифест (имя, версия, `os`, `engines`,
-`files` без `selftest.mjs` и `market/`), отсутствие машинных путей и секретов в
-публикуемых файлах, ASCII-код и согласованность `market/index.json` с версией
-пакета. Выход 0 — всё сошлось, 1 — расхождение.
+The cases: one connection; address and token discovery from `location.json`; the
+manual `127.0.0.1:<port>` form; the absence of `engine` and `model` fields in the
+`/jobs` body; a named refusal without engine substitution; the pair being kept
+while a model loads; a stopped service; `install.py` without model, folder and
+microphone flags; `SHA256SUMS` and the streaming SHA-256; an installed app —
+`ready` and zero bytes; the `127.0.0.1:8787` hint; cancelling the prepare step;
+cancelling in the installer window (`cancelled`); a non-zero installer exit code;
+the `[step] Launch the service` line without `location.json` — a refusal;
+`api: "off"` after a fresh install — switching `http_api` on, restart and `ready`;
+`pid` freshness (an old `location.json` does not stop a process); the token never
+leaking into the prepare state; launch scripts without `-Wait` and the `CODE:`
+parsing. The public manifest is checked too (name, version, `os`, `engines`,
+`files` without `selftest.mjs` and `market/`), together with the absence of
+machine paths and secrets in the published files, ASCII code, and
+`market/index.json` staying in step with the package version. Exit 0 means
+everything matched, 1 means a discrepancy.
 
-## Выпуск версии
+## Release
 
-Публикует GitHub Actions, токен npm нигде не хранится: пакет принимает публикацию
-по доверенной публикации через OIDC, а npm подтверждает её provenance-аттестацией.
+GitHub Actions publishes the package; no npm token is stored anywhere: npm
+accepts the publish through trusted publishing over OIDC and confirms it with a
+provenance attestation.
 
-1. Поднять `version` в `package.json` и дописать раздел `## X.Y.Z` в `CHANGELOG.md`.
-2. Закоммитить и запушить в `main`.
-3. Workflow `release` прогоняет проверки (`node --check`, `selftest`), публикует
-   пакет, ставит тег `vX.Y.Z` и собирает GitHub Release из раздела ченжлога.
-   Версия, которая уже есть в реестре, пропускается — повторный запуск безопасен.
-4. Индекс маркета сам забирает версию из npm при следующем прогоне workflow
-   `index` в `FormaMindPro/dsh-market`; чтобы не ждать, запустите его вручную.
+1. Bump `version` in `package.json` and add a `## X.Y.Z` section to `CHANGELOG.md`.
+2. Commit and push to `main`.
+3. The `release` workflow runs the checks (`node --check`, `selftest`), publishes
+   the package, pushes the `vX.Y.Z` tag and builds a GitHub Release from the
+   changelog section. A version that is already in the registry is skipped, so a
+   repeated run is safe.
+4. The market index picks the version up from npm on its next `index` workflow run
+   in `FormaMindPro/dsh-market`; run it manually to avoid the wait.
 
-## Лицензия
+## License
 
-MIT — см. [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE).

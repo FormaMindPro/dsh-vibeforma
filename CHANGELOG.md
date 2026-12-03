@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.3
+
+- Localized the bundle the DSH way: English is the base, Russian is a translation.
+  `README.md` is now English and the Russian text lives in `README.ru.md`.
+- Shorter `meta.description` in both locales, so the plugin card reads as a
+  capability instead of a wall of text.
+- Added `meta.detail` with `docs/DETAIL.md` (English) and `docs/DETAIL.ru.md`
+  (Russian) and one text-free feature image, so the plugin page renders the same
+  in English and Russian instead of falling back to a single-language README.
+
 ## 1.0.2
 
 - Live instance discovery: reads both canonical `location.json` and `location.*.json`
