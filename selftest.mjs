@@ -1550,7 +1550,10 @@ async function caseSubtitleFile() {
     const wrong = await plugin.writeSubtitles({ path: join(dir, 'notes.txt') }, config)
     assert.match(wrong, /does not accept \.txt/, 'a non-media file is refused')
     assert.equal((await plugin.writeSubtitles({ path: join(dir, 'gone.mp4') }, config)).includes('cannot read'), true)
-    assert.equal(plugin.resultPathFor('C:\\\\media\\\\a.b.mp4', 'srt'), join(dirname('C:\\media\\a.b.mp4'), 'a.b.srt'))
+    assert.equal(
+      plugin.resultPathFor(join('media', 'a.b.mp4'), 'srt'),
+      join('media', 'a.b.srt'),
+      'the result keeps the stem and changes only the extension')
   } finally {
     await new Promise(done => server.close(done))
     await rm(dir, { recursive: true, force: true }).catch(() => {})
