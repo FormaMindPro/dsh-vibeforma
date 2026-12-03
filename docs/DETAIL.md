@@ -6,8 +6,10 @@ A microphone button in the DeepSeek Harness chat composer, between the model
 selector and "Send": record, press "Stop", and the recognised text lands in the
 draft. The same package brings three agent tools for local audio and video
 files — `vibeforma_capabilities`, `vibeforma_transcribe_file`,
-`vibeforma_job_status` — and a setup master that installs the app on a machine
-that has none yet.
+`vibeforma_job_status` — two more that write files straight to disk —
+`vibeforma_transcribe_folder` for a whole folder at once and
+`vibeforma_write_subtitles` for a `.srt`/`.vtt` beside the video — and a setup
+master that installs the app on a machine that has none yet.
 
 Everything runs on this machine: audio, transcripts and the API token never
 leave it. Windows only — the package declares `"os": ["win32"]`.

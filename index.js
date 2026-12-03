@@ -34,7 +34,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream, existsSync } from 'node:fs'
 import { mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -454,13 +454,15 @@ function wavDurationSeconds(audio) {
 }
 
 function sleep(ms, signal) {
-  signal.throwIfAborted()
+  if (signal && typeof signal.throwIfAborted === 'function') signal.throwIfAborted()
   return new Promise((resolve, reject) => {
     const timer = setTimeout(resolve, ms)
-    signal.addEventListener('abort', () => {
-      clearTimeout(timer)
-      reject(signal.reason)
-    }, { once: true })
+    if (signal && typeof signal.addEventListener === 'function') {
+      signal.addEventListener('abort', () => {
+        clearTimeout(timer)
+        reject(signal.reason)
+      }, { once: true })
+    }
   })
 }
 
@@ -514,6 +516,337 @@ async function transcribe(input, signal, config) {
     }
   } finally {
     await rm(directory, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+/**
+ * The media the app accepts, mirrored from its own `SUPPORTED_MEDIA`, so a
+ * folder scan never puts a file the engine cannot read into the queue.
+ */
+const MEDIA_EXTENSIONS = [
+  '.mp4', '.mkv', '.mov', '.webm',
+  '.mp3', '.wav', '.m4a', '.m4b', '.ogg', '.flac',
+]
+const RESULT_FORMATS = ['txt', 'srt', 'vtt', 'json']
+const FOLDER_MAX_FILES = 100
+
+function isMediaFile(name) {
+  return MEDIA_EXTENSIONS.includes(extname(String(name)).toLowerCase())
+}
+
+/** Media files of one folder, or of its subfolders, in name order. */
+async function collectMedia(folder, recursive) {
+  const found = []
+  async function walk(directory, depth) {
+    let entries
+    try {
+      entries = await readdir(directory, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue
+      const full = join(directory, entry.name)
+      if (entry.isDirectory()) {
+        if (recursive && depth < 5) await walk(full, depth + 1)
+      } else if (entry.isFile() && isMediaFile(entry.name)) {
+        found.push(full)
+      }
+    }
+  }
+  await walk(folder, 0)
+  found.sort((left, right) => left.localeCompare(right))
+  return found
+}
+
+/** One media file through /jobs; resolves to the job id once the app is done. */
+async function submitMedia(service, mediaPath, language, formats, signal) {
+  const created = await call(service, '/jobs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: mediaPath, language: languageHint(language), formats }),
+  }, signal)
+  if (!created.ok) throw new Error(refusalText(created))
+  const id = String((created.json && created.json.job_id) || '')
+  if (!id) throw new Error(`${PROVIDER_NAME} did not return a job id`)
+  const statusPath = `/jobs/${encodeURIComponent(id)}`
+  const deadline = Date.now() + JOB_TIMEOUT_MS
+  for (;;) {
+    const status = await call(service, statusPath, undefined, signal)
+    if (!status.ok) throw new Error(refusalText(status))
+    const state = String((status.json && status.json.state) || '')
+    if (state === 'done') return id
+    if (ENDED_STATES.has(state)) {
+      const reason = String((status.json
+        && (status.json.reason || status.json.error)) || '')
+      throw new Error(`job ${id} ended as ${state}${reason ? `: ${reason}` : ''}`)
+    }
+    if (Date.now() > deadline) throw new Error(`job ${id} did not finish in time`)
+    await sleep(POLL_INTERVAL_MS, signal)
+  }
+}
+
+/** One finished job in one format, exactly as the app renders it. */
+async function jobResult(service, id, format, signal) {
+  const answer = await call(
+    service, `/jobs/${encodeURIComponent(id)}/result?format=${format}`, undefined, signal)
+  if (!answer.ok) throw new Error(refusalText(answer))
+  return answer.text
+}
+
+/** Cue markers in SRT and VTT output; zero for txt and json. */
+export function cueCount(text) {
+  return (String(text).match(/-->/g) || []).length
+}
+
+/** Where a result file goes: beside the source, same stem, one extension. */
+export function resultPathFor(mediaPath, format) {
+  return join(dirname(mediaPath), `${basename(mediaPath, extname(mediaPath))}.${format}`)
+}
+
+function mediaLabel(mediaPath, root) {
+  return root ? relative(root, mediaPath) || basename(mediaPath) : basename(mediaPath)
+}
+
+function resultFormat(value) {
+  const format = String(value || '').trim().toLowerCase()
+  return RESULT_FORMATS.includes(format) ? format : 'txt'
+}
+
+/** The app needs one line break at the end of a saved file, never none. */
+function withFinalNewline(text) {
+  const body = String(text || '')
+  return body.endsWith('\n') ? body : `${body}\n`
+}
+
+async function readableFile(path) {
+  const info = await stat(path).catch(() => undefined)
+  return info && info.isFile() ? info : undefined
+}
+
+/**
+ * Every media file of one folder: transcribe, write the result beside the
+ * source and answer one line per file. A result file that already exists is
+ * kept unless `overwrite` is set, so a second run costs nothing.
+ */
+export async function transcribeFolder(args, config, signal) {
+  const folder = resolve(String((args && args.folder) || '.').trim() || '.')
+  const info = await stat(folder).catch(() => undefined)
+  if (!info || !info.isDirectory()) {
+    return `${PROVIDER_NAME} cannot read the folder ${folder}`
+  }
+  const files = await collectMedia(folder, Boolean(args && args.recursive))
+  if (!files.length) {
+    return `No audio or video files in ${folder} (${MEDIA_EXTENSIONS.join(', ')})`
+  }
+  const format = resultFormat(args && args.format)
+  const service = await loadService(config)
+  const started = Date.now()
+  const lines = []
+  let done = 0
+  let failed = 0
+  for (const mediaPath of files.slice(0, FOLDER_MAX_FILES)) {
+    const label = mediaLabel(mediaPath, folder)
+    const target = resultPathFor(mediaPath, format)
+    if (existsSync(target) && !(args && args.overwrite)) {
+      lines.push(`skipped  ${label}  (${basename(target)} already exists)`)
+      continue
+    }
+    const before = Date.now()
+    try {
+      const id = await submitMedia(
+        service, mediaPath, args && args.language, [format], signal)
+      const text = await jobResult(service, id, format, signal)
+      await writeFile(target, withFinalNewline(text), 'utf8')
+      const seconds = ((Date.now() - before) / 1000).toFixed(1)
+      const cues = format === 'srt' || format === 'vtt' ? `, ${cueCount(text)} cues` : ''
+      lines.push(`ok       ${label} -> ${basename(target)}  (${seconds} s${cues})`)
+      done += 1
+    } catch (error) {
+      failed += 1
+      lines.push(`failed   ${label}: ${error && error.message ? error.message : String(error)}`)
+    }
+  }
+  const shown = lines.slice(0, 40)
+  if (lines.length > 40) shown.push(`... ${lines.length - 40} more line(s)`)
+  const rest = files.length - FOLDER_MAX_FILES
+  const seconds = ((Date.now() - started) / 1000).toFixed(1)
+  const summary = `Transcribed ${done} of ${files.length} file(s) from ${folder} `
+    + `in ${seconds} s${failed ? `; ${failed} failed` : ''}`
+    + `${rest > 0 ? `; ${rest} not attempted (limit ${FOLDER_MAX_FILES})` : ''}`
+  return [summary, ...shown].join('\n')
+}
+
+/**
+ * One media file: transcribe it and save the subtitles beside it, or to the
+ * given path. The saved path is named, so the person can open the file.
+ */
+export async function writeSubtitles(args, config, signal) {
+  const mediaPath = resolve(String((args && args.path) || '').trim())
+  if (!mediaPath) return `${PROVIDER_NAME} needs the path of an audio or video file`
+  const info = await readableFile(mediaPath)
+  if (!info) return `${PROVIDER_NAME} cannot read ${mediaPath}`
+  if (!isMediaFile(mediaPath)) {
+    return `${PROVIDER_NAME} does not accept ${extname(mediaPath) || 'this file type'}`
+      + `; supported: ${MEDIA_EXTENSIONS.join(', ')}`
+  }
+  const requested = String((args && args.format) || 'srt').trim().toLowerCase()
+  const format = RESULT_FORMATS.includes(requested) ? requested : 'srt'
+  const target = args && args.output
+    ? resolve(String(args.output))
+    : resultPathFor(mediaPath, format)
+  if (existsSync(target) && !(args && args.overwrite)) {
+    return `${target} already exists; pass overwrite to replace it`
+  }
+  const service = await loadService(config)
+  const id = await submitMedia(service, mediaPath, args && args.language, [format], signal)
+  const text = await jobResult(service, id, format, signal)
+  await writeFile(target, withFinalNewline(text), 'utf8')
+  const cues = cueCount(text)
+  return `Saved ${target}${cues ? ` (${cues} cues)` : ''}`
+}
+
+function toolFailure(error) {
+  const detail = error && error.message ? error.message : String(error)
+  return `${PROVIDER_NAME} failed: ${detail}`
+}
+
+/** The two agent tools: batch transcription of a folder, subtitles beside a file. */
+export function toolDefinitions(config) {
+  return [
+    {
+      name: 'vibeforma_transcribe_folder',
+      description: 'Transcribe every audio and video file in a folder with the '
+        + 'VibeForma app on this machine and write one result file beside each '
+        + 'source (same name, new extension). Returns one line per file. A '
+        + 'result file that already exists is kept unless overwrite is set. '
+        + 'Supported: mp4, mkv, mov, webm, mp3, wav, m4a, m4b, ogg, flac.',
+      parameters: {
+        type: 'object',
+        properties: {
+          folder: {
+            type: 'string',
+            description: 'Folder to scan: an absolute path, or a path relative '
+              + 'to the working directory ("/" means the project root).',
+          },
+          format: {
+            type: 'string',
+            enum: RESULT_FORMATS,
+            description: 'Result file format: txt (default), srt, vtt or json.',
+          },
+          language: {
+            type: 'string',
+            description: 'Spoken language hint such as "ru" or "en"; omit for '
+              + 'the app\'s configured language.',
+          },
+          recursive: {
+            type: 'boolean',
+            description: 'Also scan subfolders, up to five levels deep.',
+          },
+          overwrite: {
+            type: 'boolean',
+            description: 'Rewrite result files that already exist; off by '
+              + 'default, those files are skipped.',
+          },
+        },
+        required: ['folder'],
+        additionalProperties: false,
+      },
+      execute: async (args, exec) => {
+        try {
+          return await transcribeFolder(args, config, exec && exec.signal)
+        } catch (error) {
+          return toolFailure(error)
+        }
+      },
+    },
+    {
+      name: 'vibeforma_write_subtitles',
+      description: 'Transcribe one audio or video file with the VibeForma app '
+        + 'on this machine and save its subtitles as a .srt or .vtt file '
+        + 'beside it (or at the given output path). Returns the saved path and '
+        + 'the cue count. An existing target is kept unless overwrite is set.',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: {
+            type: 'string',
+            description: 'Audio or video file to transcribe: an absolute path, '
+              + 'or a path relative to the working directory.',
+          },
+          format: {
+            type: 'string',
+            enum: ['srt', 'vtt', 'txt', 'json'],
+            description: 'Subtitle format: srt (default), vtt, txt or json.',
+          },
+          output: {
+            type: 'string',
+            description: 'Where to write the result; omit to put it beside the '
+              + 'source with the same name.',
+          },
+          language: {
+            type: 'string',
+            description: 'Spoken language hint such as "ru" or "en"; omit for '
+              + 'the app\'s configured language.',
+          },
+          overwrite: {
+            type: 'boolean',
+            description: 'Replace the target file when it already exists.',
+          },
+        },
+        required: ['path'],
+        additionalProperties: false,
+      },
+      execute: async (args, exec) => {
+        try {
+          return await writeSubtitles(args, config, exec && exec.signal)
+        } catch (error) {
+          return toolFailure(error)
+        }
+      },
+    },
+  ]
+}
+
+const REGISTERED_TOOLS = new Set()
+
+/**
+ * Registers the tools once the host's tool registry is present. The plugin may
+ * be loaded by more than one row of its own patch; a name is registered once,
+ * and a host without a tool registry leaves the speech provider untouched.
+ */
+export function registerTools(ctx, config) {
+  try {
+    if (!ctx || typeof ctx.inject !== 'function') return
+    ctx.inject(['tools'], (scope) => {
+      try {
+        const tools = scope.tools
+        if (!tools || typeof tools.register !== 'function') return
+        scope.effect(() => {
+          const disposers = []
+          for (const definition of toolDefinitions(config)) {
+            if (REGISTERED_TOOLS.has(definition.name)) continue
+            try {
+              const dispose = tools.register(definition)
+              REGISTERED_TOOLS.add(definition.name)
+              disposers.push(() => {
+                REGISTERED_TOOLS.delete(definition.name)
+                if (typeof dispose === 'function') dispose()
+              })
+            } catch {
+              /* one unusable tool must not stop the others */
+            }
+          }
+          return () => {
+            for (const dispose of disposers) dispose()
+          }
+        })
+      } catch {
+        /* the speech provider works without agent tools */
+      }
+    })
+  } catch {
+    /* no tool registry in this host: the provider still works */
   }
 }
 
@@ -1509,6 +1842,8 @@ export function apply(ctx, config) {
     config: config || {},
     onFacts: facts => { if (!disposed) applyFacts(facts) },
   })
+
+  registerTools(ctx, config)
 
   ctx.effect(() => {
     const provider = {

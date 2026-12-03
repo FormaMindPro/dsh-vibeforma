@@ -12,6 +12,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -1401,6 +1402,161 @@ async function caseDiscoveryRejectsBadConfig() {
   }
 }
 
+async function caseToolDefinitions() {
+  const tools = plugin.toolDefinitions({})
+  assert.equal(tools.length, 2, 'two agent tools are declared')
+  assert.deepEqual(tools.map(tool => tool.name),
+    ['vibeforma_transcribe_folder', 'vibeforma_write_subtitles'])
+  for (const tool of tools) {
+    assert.ok(tool.description.length > 80, `${tool.name}: a real description`)
+    assert.ok(!/[\u0400-\u04FF]/.test(tool.description), `${tool.name}: English only`)
+    assert.equal(tool.parameters.type, 'object', `${tool.name}: JSON schema root`)
+    assert.ok(Array.isArray(tool.parameters.required), `${tool.name}: required list`)
+    assert.ok(tool.parameters.required.length > 0, `${tool.name}: a required argument`)
+    assert.equal(tool.parameters.additionalProperties, false)
+    assert.equal(typeof tool.execute, 'function', `${tool.name}: executable`)
+  }
+  assert.deepEqual(tools[0].parameters.properties.format.enum, ['txt', 'srt', 'vtt', 'json'])
+  assert.ok(/folder/i.test(tools[0].parameters.properties.folder.description))
+  assert.deepEqual(tools[1].parameters.properties.format.enum, ['srt', 'vtt', 'txt', 'json'])
+  assert.ok(/file/i.test(tools[1].parameters.properties.path.description))
+}
+
+async function caseToolRegistration() {
+  const registered = []
+  const disposed = []
+  const scope = {
+    tools: {
+      register(definition) {
+        registered.push(definition)
+        return () => { disposed.push(definition.name) }
+      },
+    },
+    effect(fn) {
+      const dispose = fn()
+      assert.equal(typeof dispose, 'function', 'the effect returns its cleanup')
+      return dispose
+    },
+  }
+  const ctx = {
+    inject(deps, callback) {
+      assert.deepEqual(deps, ['tools'], 'the tool registry is requested by name')
+      callback(scope)
+    },
+  }
+  plugin.registerTools(ctx, {})
+  assert.deepEqual(registered.map(tool => tool.name),
+    ['vibeforma_transcribe_folder', 'vibeforma_write_subtitles'])
+  assert.equal(disposed.length, 0, 'nothing is disposed while the plugin lives')
+  const second = []
+  plugin.registerTools({ inject(deps, callback) {
+    callback({ tools: { register(definition) { second.push(definition.name); return () => {} } },
+      effect(fn) { fn() } })
+  } }, {})
+  assert.equal(second.length, 0, 'a second row does not register the same names twice')
+}
+
+function toolServer(state) {
+  return createServer((request, response) => {
+    const send = (status, body, type = 'application/json') => {
+      response.writeHead(status, { 'content-type': type })
+      response.end(body)
+    }
+    if (request.method === 'POST' && request.url === '/jobs') {
+      let raw = ''
+      request.on('data', chunk => { raw += chunk })
+      request.on('end', () => {
+        state.requests.push(JSON.parse(raw))
+        send(200, JSON.stringify({ job_id: 'job-1' }))
+      })
+      return
+    }
+    if (request.url === '/jobs/job-1') {
+      send(200, JSON.stringify({ job_id: 'job-1', state: 'done' }))
+      return
+    }
+    if (request.url === '/jobs/job-1/result?format=srt') {
+      send(200, '1\n00:00:00,000 --> 00:00:01,500\nFirst line\n\n'
+        + '2\n00:00:02,000 --> 00:00:03,000\nSecond line\n', 'text/plain')
+      return
+    }
+    if (request.url === '/jobs/job-1/result?format=vtt') {
+      send(200, 'WEBVTT\n\n00:00:00.000 --> 00:00:01.500\nFirst line\n\n'
+        + '00:00:02.000 --> 00:00:03.000\nSecond line\n', 'text/plain')
+      return
+    }
+    send(404, JSON.stringify({ ok: false, error: 'no such address' }))
+  })
+}
+
+async function caseFolderTranscription() {
+  const dir = await mkdtemp(join(tmpdir(), 'vibeforma-tools-'))
+  const state = { requests: [] }
+  const server = toolServer(state)
+  await new Promise(done => server.listen(0, '127.0.0.1', done))
+  const config = {
+    endpoint: `http://127.0.0.1:${server.address().port}`,
+    token: 'test-token',
+  }
+  try {
+    await writeFile(join(dir, 'interview.mp4'), 'media bytes', 'utf8')
+    await writeFile(join(dir, 'notes.txt'), 'not media', 'utf8')
+    await writeFile(join(dir, 'show.mkv'), 'media bytes', 'utf8')
+    const first = await plugin.transcribeFolder({ folder: dir, format: 'srt' }, config)
+    assert.match(first, /Transcribed 2 of 2 file\(s\)/, 'both media files are transcribed')
+    assert.match(first, /interview\.mp4 -> interview\.srt/, 'the first result is named')
+    assert.match(first, /show\.mkv -> show\.srt/, 'the second result is named')
+    const srt = await readFile(join(dir, 'interview.srt'), 'utf8')
+    assert.match(srt, /00:00:00,000 --> 00:00:01,500/, 'srt content is saved beside the source')
+    assert.equal(plugin.cueCount(srt), 2, 'two cues are counted')
+    assert.equal(state.requests.length, 2, 'one job per media file')
+    assert.deepEqual(state.requests[0].formats, ['srt'], 'the job asks for the srt format')
+    assert.equal(state.requests[0].path, join(dir, 'interview.mp4'), 'the absolute path is sent')
+    assert.equal(state.requests[0].language, '', 'no language means the app default')
+    const again = await plugin.transcribeFolder({ folder: dir, format: 'srt' }, config)
+    assert.match(again, /skipped {2}interview\.mp4/, 'an existing result is kept')
+    const replaced = await plugin.transcribeFolder(
+      { folder: dir, format: 'srt', overwrite: true }, config)
+    assert.match(replaced, /Transcribed 2 of 2/, 'overwrite rewrites the result')
+    const missing = await plugin.transcribeFolder({ folder: join(dir, 'gone') }, config)
+    assert.match(missing, /cannot read the folder/, 'a missing folder is named')
+  } finally {
+    await new Promise(done => server.close(done))
+    await rm(dir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+async function caseSubtitleFile() {
+  const dir = await mkdtemp(join(tmpdir(), 'vibeforma-subtitles-'))
+  const state = { requests: [] }
+  const server = toolServer(state)
+  await new Promise(done => server.listen(0, '127.0.0.1', done))
+  const config = {
+    endpoint: `http://127.0.0.1:${server.address().port}`,
+    token: 'test-token',
+  }
+  try {
+    const media = join(dir, 'talk.mp4')
+    await writeFile(media, 'media bytes', 'utf8')
+    await writeFile(join(dir, 'notes.txt'), 'plain text', 'utf8')
+    const saved = await plugin.writeSubtitles({ path: media }, config)
+    assert.match(saved, /Saved .*talk\.srt \(2 cues\)/, 'the saved path and cue count are named')
+    assert.ok(existsSync(join(dir, 'talk.srt')), 'the subtitle file sits beside the source')
+    const kept = await plugin.writeSubtitles({ path: media }, config)
+    assert.match(kept, /already exists; pass overwrite/, 'an existing target is kept')
+    const custom = await plugin.writeSubtitles(
+      { path: media, output: join(dir, 'custom.vtt'), overwrite: true, format: 'vtt' }, config)
+    assert.match(custom, /Saved .*custom\.vtt/, 'an explicit output path is used')
+    const wrong = await plugin.writeSubtitles({ path: join(dir, 'notes.txt') }, config)
+    assert.match(wrong, /does not accept \.txt/, 'a non-media file is refused')
+    assert.equal((await plugin.writeSubtitles({ path: join(dir, 'gone.mp4') }, config)).includes('cannot read'), true)
+    assert.equal(plugin.resultPathFor('C:\\\\media\\\\a.b.mp4', 'srt'), join(dirname('C:\\media\\a.b.mp4'), 'a.b.srt'))
+  } finally {
+    await new Promise(done => server.close(done))
+    await rm(dir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
 const CASES = [
   ['one connection, location.json auto-read, no engine/model in /jobs', caseAutoLocation],
   ['manual 127.0.0.1:port address', caseManualAddress],
@@ -1432,6 +1588,11 @@ const CASES = [
   ['the public manifest is publishable and portable', casePublicManifest],
   ['public files carry no machine paths, tokens or non-ASCII code', casePublicFilesPortable],
   ['the market index and icon are ready', caseMarketIndex],
+  ['two agent tools are declared with English schemas', caseToolDefinitions],
+  ['the tools register into the host tool registry', caseToolRegistration],
+  ['a folder is transcribed and each result is saved beside its source',
+    caseFolderTranscription],
+  ['subtitles are saved beside the media file', caseSubtitleFile],
 ]
 
 let failures = 0

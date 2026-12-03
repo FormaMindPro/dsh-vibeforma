@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.0
+
+- New agent tool `vibeforma_transcribe_folder`: every audio and video file of one
+  folder (subfolders optional) is transcribed in one call and each result is
+  written beside its source — `.txt` by default, or `.srt`, `.vtt`, `.json`. A
+  finished result is kept unless `overwrite` is set, and one call takes up to 100
+  files and names the rest.
+- New agent tool `vibeforma_write_subtitles`: one file, subtitles saved beside it
+  (or at an explicit `output` path), the saved path and the cue count in the
+  answer — so a video gets its `.srt` without leaving the chat.
+- Both tools run through the same local API and the same active dictation engine
+  as the microphone, and registration is guarded: a host without a tool registry
+  keeps the speech provider working, and two rows of the same package never
+  register a name twice.
+
 ## 1.0.4
 
 - The plugin page now says what VibeForma itself is and links the app: the site

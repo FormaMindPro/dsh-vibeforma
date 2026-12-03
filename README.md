@@ -52,7 +52,7 @@ or in DSH: **Plugins → Add plugin** → the package name.
 
 ```
 npm pack
-dsh plugin --profile <profile> add ./formamindpro-dsh-vibeforma-1.0.3.tgz
+dsh plugin --profile <profile> add ./formamindpro-dsh-vibeforma-1.1.0.tgz
 ```
 
 **From the market index**: enable **Plugins → Experimental plugins → Custom
@@ -176,6 +176,20 @@ DSH startup.
 Once connected, the tools are visible to the model as `mcp__vibeforma__*`. File
 jobs go to the app through `mcp.cmd` and `location.json`; the microphone uses the
 address from the row's settings.
+
+## Agent tools
+
+The bundle also registers two host tools that work straight through the local API
+and leave their result on disk, next to the source file:
+
+| Tool | What it does |
+| --- | --- |
+| `vibeforma_transcribe_folder` | Transcribes every audio and video file of one folder (optionally with its subfolders) and writes one result file beside each source: `interview.mp4` → `interview.txt`, or `.srt`, `.vtt`, `.json`. A result that already exists is kept unless `overwrite` is set. |
+| `vibeforma_write_subtitles` | Transcribes one file and saves its subtitles beside it, or at an explicit `output` path; answers with the saved path and the cue count. |
+
+Both use the same local API and the same active dictation engine as the
+microphone. Supported types: `mp4`, `mkv`, `mov`, `webm`, `mp3`, `wav`, `m4a`,
+`m4b`, `ogg`, `flac`. One folder run stops at 100 files and names the rest.
 
 ## Localization
 
