@@ -11,8 +11,6 @@
         token: ''
     - id: api-speech-to-text
       name: '@deepseek-ai/dsh-experimental-api-speech-to-text'
-    - id: ui-voice-input
-      name: '@deepseek-ai/dsh-experimental-client-ui-voice-input'
     - id: vibeforma-mcp
       name: '@deepseek-ai/dsh-mcp-client'
       config:

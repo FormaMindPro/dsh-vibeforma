@@ -1,6 +1,6 @@
 {
   "name": "@formamindpro/dsh-vibeforma",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "type": "module",
   "description": "VibeForma: microphone button in the chat, transcription tools and a setup master for one local endpoint",
   "license": "MIT",
@@ -25,11 +25,13 @@
   },
   "exports": {
     ".": "./index.js",
+    "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
     "index.js",
+    "client.js",
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
@@ -49,6 +51,21 @@
       "patch": "./cordis.patch.yml",
       "platforms": [
         "win32"
+      ]
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-api-gateway",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ],
+      "external": [
+        "@deepseek-ai/dsh-api-gateway/client"
       ]
     }
   },

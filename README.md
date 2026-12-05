@@ -213,11 +213,18 @@ English only.
 
 ## Limitations
 
-- One recording is limited to 2 minutes and 4 MB (`api-speech-to-text` limits).
-  Longer material goes through the file tool: up to 4096 MB and 6 hours, with a
-  synchronous ceiling of 900 s.
+- The chat microphone records up to the VibeForma setting "Max recording, s"
+  (`max_record_s`, 120 s by default, slider 30-600 s): the plugin re-reads the
+  app `config.json` every couple of seconds and hands the value to the stock
+  panel, so a changed slider applies to the next recording. When the app is not
+  found, the stock 120 s stay.
+- A chat recording survives window focus loss: it runs until you press Stop or
+  the limit ends. The button, levels and Stop are the stock ones, unchanged:
+  the bundle ships the same recording panel with the focus-loss cancel removed.
+  Closing or reloading the page, switching the session, and the Escape key
+  still stop it.
 - The microphone in the browser works only on `localhost`/HTTPS and needs an OS
-  permission; recording stops when the window loses focus.
+  permission.
 - While VibeForma itself is dictating, a file job waits (the dictation priority).
 - The plugin is Windows only; the package does not install on macOS or Linux.
 
@@ -227,7 +234,7 @@ English only.
 stand-in requests and a temporary `LOCALAPPDATA`:
 
 ```
-node project/extensions/dsh/vibeforma/selftest.mjs
+node project/dsh/vibeforma/selftest.mjs
 ```
 
 The cases: one connection; address and token discovery from `location.json`; the

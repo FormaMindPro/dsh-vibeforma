@@ -1041,8 +1041,8 @@ const WINDOWS_DRIVE = /(?:^|[^A-Za-z0-9+.-])[A-Za-z]:[\\/]/m
 const UNIX_HOME = /(?:^|[^A-Za-z0-9])[\\/](?:Users|home)[\\/]/m
 const TOKEN_VALUE = /\btoken\s*[:=]\s*['"]([^'"]{8,})['"]/i
 const CYRILLIC = /[\u0400-\u04FF]/
-const ASCII_FILES = ['index.js', 'selftest.mjs', 'cordis.patch.yml', 'package.json']
-const PUBLIC_FILES = ['index.js', 'cordis.patch.yml', 'locale/en.json', 'locale/ru.json',
+const ASCII_FILES = ['index.js', 'client.js', 'selftest.mjs', 'cordis.patch.yml', 'package.json']
+const PUBLIC_FILES = ['index.js', 'client.js', 'cordis.patch.yml', 'locale/en.json', 'locale/ru.json',
   'icon.svg', 'README.md', 'README.ru.md', 'LICENSE', 'CHANGELOG.md', 'package.json',
   'docs/DETAIL.md', 'docs/DETAIL.ru.md', 'docs/preview.svg']
 
@@ -1060,14 +1060,28 @@ async function casePublicManifest() {
     'the package sits at the repository root')
   assert.deepEqual(manifest.exports, {
     '.': './index.js',
+    './client': './client.js',
     './locale/*.json': './locale/*.json',
     './icon': './icon.svg',
   }, 'the exported entry points')
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml', 'the bundle patch')
   assert.deepEqual(manifest.dsh.bundle.platforms, ['win32'],
     'Windows-only at the DSH level, not only in npm')
+  assert.deepEqual(manifest.dsh.client, {
+    platform: 'web',
+    inject: [
+      '@deepseek-ai/dsh-api-remotes',
+      '@deepseek-ai/dsh-api-session-controller',
+      '@deepseek-ai/dsh-client-locale',
+      '@deepseek-ai/dsh-client-ui-conversation',
+      '@deepseek-ai/dsh-client-ui-primitives',
+      '@deepseek-ai/dsh-api-gateway',
+      '@deepseek-ai/dsh-client-ui-plugin-manager',
+    ],
+    external: ['@deepseek-ai/dsh-api-gateway/client'],
+  }, 'the chat toolbar client is declared for the web shell, like the stock one')
   assert.deepEqual([...manifest.files].sort(), [
-    'CHANGELOG.md', 'LICENSE', 'README.md', 'README.ru.md', 'cordis.patch.yml', 'docs',
+    'CHANGELOG.md', 'LICENSE', 'README.md', 'README.ru.md', 'client.js', 'cordis.patch.yml', 'docs',
     'icon.svg', 'index.js', 'locale/*.json',
   ].sort(), 'the packed file list')
   assert.ok(!manifest.files.includes('endpoint.txt'), 'no endpoint.txt in the package')
@@ -1560,7 +1574,58 @@ async function caseSubtitleFile() {
   }
 }
 
+/** The app's max_record_s becomes the chat limit; unusable values keep the stock 120 s. */
+async function caseRecordingLimit() {
+  assert.equal(plugin.recordingLimitFromConfig(undefined), 120, 'no config keeps 120 s')
+  assert.equal(plugin.recordingLimitFromConfig({}), 120, 'a config without the key keeps 120 s')
+  assert.equal(plugin.recordingLimitFromConfig({ max_record_s: 0 }), 120, 'zero is not a limit')
+  assert.equal(plugin.recordingLimitFromConfig({ max_record_s: 'nope' }), 120, 'text is not a limit')
+  assert.equal(plugin.recordingLimitFromConfig({ max_record_s: 300 }), 300, 'the slider value is read as is')
+  assert.equal(plugin.recordingLimitFromConfig({ max_record_s: '45' }), 45, 'a numeric string is read')
+  assert.equal(plugin.recordingLimitFromConfig({ max_record_s: 12.6 }), 13, 'a fraction rounds up')
+  assert.equal(plugin.recordingLimitFromConfig({ max_record_s: 100000 }), 21600, 'the app ceiling clamps')
+}
+
+async function caseClientModule() {
+  const source = await readFile(join(PLUGIN_ROOT, 'client.js'), 'utf8')
+  assert.ok(source.includes('id:`@formamindpro/dsh-vibeforma`'),
+    'the artifact is registered under this package name')
+  assert.ok(!source.includes('addEventListener(`blur`,blur)'),
+    'the toolbar no longer cancels on window blur')
+  assert.ok(!source.includes('addEventListener(`visibilitychange`,visibility)'),
+    'the toolbar no longer cancels on a hidden page')
+  assert.ok(!source.includes('removeEventListener(`blur`,blur)'),
+    'the blur cleanup is gone with the listener')
+  assert.ok(source.includes('conversation.input.activity'),
+    'the stock toolbar cell is still registered')
+  assert.ok(source.includes('Vendored from @deepseek-ai/dsh-experimental-client-ui-voice-input'),
+    'the vendored source is attributed')
+  const limits = plugin.recordLimitsFor(180)
+  assert.equal(limits.maxDurationSeconds, 180, 'the app value is the duration')
+  assert.equal(limits.maxAudioBytes, 180 * 32000 + 4096, 'the byte cap covers the WAV')
+  assert.equal(plugin.recordLimitsFor(1).maxAudioBytes, 4 * 1024 * 1024,
+    'a short limit keeps the stock floor')
+  assert.equal(plugin.recordLimitsFor(600).maxAudioBytes, 600 * 32000 + 4096,
+    'a long limit lifts the byte cap')
+  const live = { config: { maxDurationSeconds: 120, maxAudioBytes: 1 } }
+  assert.equal(plugin.applyRecordLimit({ get: () => live }, 180), true,
+    'the live controller takes the app limit')
+  assert.equal(live.config.maxDurationSeconds, 180, 'the toolbar sees 180 s')
+  assert.equal(live.config.maxAudioBytes, 180 * 32000 + 4096, 'the byte cap follows')
+  assert.equal(plugin.applyRecordLimit({ get: () => undefined }, 60), false,
+    'a missing controller is reported, not thrown')
+  assert.equal(plugin.applyRecordLimit({ get: () => { throw new Error('nope') } }, 60), false,
+    'a broken lookup is reported, not thrown')
+  const frozen = { config: Object.freeze({ maxDurationSeconds: 120, maxAudioBytes: 1 }) }
+  assert.equal(plugin.applyRecordLimit({ get: () => frozen }, 60), false,
+    'a frozen controller config is reported, not thrown')
+}
+
 const CASES = [
+  ['the vendored toolbar keeps the chat cell and drops the blur cancel',
+    caseClientModule],
+  ['the app max_record_s is the chat limit, with the stock 120 s kept as fallback',
+    caseRecordingLimit],
   ['one connection, location.json auto-read, no engine/model in /jobs', caseAutoLocation],
   ['manual 127.0.0.1:port address', caseManualAddress],
   ['named refusal instead of a substituted engine', caseNamedRefusal],

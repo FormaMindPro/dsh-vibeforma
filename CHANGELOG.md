@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.1
+
+- The chat microphone now keeps recording when the window loses focus: it stops
+  only on Stop, at the configured limit, or when the page or the session closes.
+  The stock DSH recorder cancels on window blur; this bundle ships the same
+  toolbar with that cancel removed as a client module (`./client`), so the
+  button, the levels and the Stop behaviour stay exactly as before.
+- The chat recording limit follows the app setting "Max recording, s"
+  (`max_record_s`): the Host reads `config.json` every couple of seconds, writes
+  the value into the live speech limits and wakes the readiness stream, so the
+  stock toolbar takes the new limit without a page reload and a changed slider
+  applies to the next recording. The value is also served on `/vibeforma/limits`
+  for diagnostics. Without a running app the previous 120 s stay.
+- The Host accepted at most 120 s and 4 MiB before; the bundle writes the app
+  value into that live limit, so the whole 30-600 s slider range fits, and the
+  stock 120 s / 4 MiB stay as the fallback when the app cannot be read.
+
 ## 1.1.0
 
 - New agent tool `vibeforma_transcribe_folder`: every audio and video file of one

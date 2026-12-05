@@ -68,6 +68,14 @@ const OTHER_INSTANCE_SUFFIX = '; \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u044
 const LAUNCH_CMD = 'setup-launch.cmd'
 const LAUNCH_PS1 = 'setup-launch.ps1'
 const CODE_LINE = /^CODE:(-?\d+)$/
+const DEFAULT_RECORD_SECONDS = 120
+const RECORD_LIMIT_KEY = 'max_record_s'
+const RECORD_LIMIT_ROUTE = '/vibeforma/limits'
+const RECORD_LIMIT_CACHE_MS = 1000
+const RECORD_LIMIT_SYNC_MS = 2000
+const RECORD_SECONDS_CEILING = 6 * 60 * 60
+const AUDIO_BYTES_PER_SECOND = 32000
+const AUDIO_BYTES_FLOOR = 4 * 1024 * 1024
 
 /** Hints before the active engine answers; includes the profile language. */
 const KNOWN_LANGUAGES = [
@@ -296,6 +304,54 @@ export function tokenProblemText(location) {
     default:
       return 'no app config was found'
   }
+}
+
+/**
+ * Seconds the app allows for one recording. The key is `max_record_s` in the
+ * app's config.json; a missing or unusable value keeps the stock 120 s and an
+ * absurd value is clamped to the app's own ceiling.
+ */
+export function recordingLimitFromConfig(config) {
+  if (!config || typeof config !== 'object') return DEFAULT_RECORD_SECONDS
+  const seconds = Number(config[RECORD_LIMIT_KEY])
+  if (!Number.isFinite(seconds) || seconds <= 0) return DEFAULT_RECORD_SECONDS
+  return Math.min(RECORD_SECONDS_CEILING, Math.max(1, Math.round(seconds)))
+}
+
+/**
+ * The `api-speech-to-text` limits one app recording needs: the duration is the
+ * app value itself, the byte cap covers the 16 kHz mono PCM16 WAV plus a margin.
+ */
+export function recordLimitsFor(seconds) {
+  const duration = Math.max(1, Math.round(Number(seconds) || 0))
+  return {
+    maxDurationSeconds: duration,
+    maxAudioBytes: Math.max(AUDIO_BYTES_FLOOR, duration * AUDIO_BYTES_PER_SECOND + 4096),
+  }
+}
+
+/**
+ * Write one app limit into the live `api-speech-to-text` controller, which is
+ * what the stock toolbar reads with every `catalog()` call. The controller's
+ * `config` is a TypeScript-private field, so it is reachable at runtime.
+ */
+export function applyRecordLimit(ctx, seconds) {
+  let controller
+  try {
+    controller = ctx && typeof ctx.get === 'function' ? ctx.get('speechController') : undefined
+  } catch {
+    controller = undefined
+  }
+  const live = controller && controller.config
+  if (!live || typeof live !== 'object') return false
+  const next = recordLimitsFor(seconds)
+  try {
+    live.maxDurationSeconds = next.maxDurationSeconds
+    live.maxAudioBytes = next.maxAudioBytes
+  } catch {
+    return false
+  }
+  return true
 }
 
 async function loadService(config) {
@@ -1843,6 +1899,75 @@ export function apply(ctx, config) {
     onFacts: facts => { if (!disposed) applyFacts(facts) },
   })
 
+  const limits = { at: 0, seconds: DEFAULT_RECORD_SECONDS }
+
+  /** The app's live `max_record_s`, cached so a drag of the slider lands on the next request. */
+  async function currentRecordingLimit() {
+    const now = Date.now()
+    if (now - limits.at < RECORD_LIMIT_CACHE_MS) return limits.seconds
+    let seconds = limits.seconds
+    try {
+      const location = await readLocation()
+      if (location && location.config) {
+        seconds = recordingLimitFromConfig(JSON.parse(await readFile(location.config, 'utf8')))
+      }
+    } catch {
+      seconds = limits.seconds
+    }
+    limits.at = now
+    limits.seconds = seconds
+    return seconds
+  }
+
+  /**
+   * The stock toolbar reads the speech controller's limit on every catalog
+   * call, so the app value is written into the live controller config instead
+   * of being duplicated in a second recorder.
+   */
+  function syncRecordLimit(seconds) {
+    return applyRecordLimit(ctx, seconds)
+  }
+
+  let syncedSeconds = limits.seconds
+
+  /**
+   * Wake the registry when the app value changes: the stock toolbar reads the
+   * catalog stream, so one snapshot after the write hands the new limit to
+   * the next recording without a page reload or a second recorder.
+   */
+  async function refreshRecordLimit() {
+    if (disposed) return
+    const seconds = await currentRecordingLimit()
+    if (disposed || !syncRecordLimit(seconds)) return
+    if (seconds === syncedSeconds) return
+    syncedSeconds = seconds
+    emit()
+  }
+
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['webServer'], (webCtx) => {
+      let dispose
+      try {
+        dispose = webCtx.webServer.register({
+          kind: 'exact',
+          path: RECORD_LIMIT_ROUTE,
+          resource: async () => new Response(JSON.stringify({
+            maxRecordSeconds: await currentRecordingLimit(),
+          }), {
+            status: 200,
+            headers: {
+              'content-type': 'application/json; charset=utf-8',
+              'cache-control': 'no-store',
+            },
+          }),
+        })
+      } catch {
+        dispose = undefined
+      }
+      return () => { if (dispose) dispose() }
+    })
+  }
+
   registerTools(ctx, config)
 
   ctx.effect(() => {
@@ -1862,11 +1987,15 @@ export function apply(ctx, config) {
     }
     const unregister = ctx.speechToText.register(provider)
     void preparation.refresh()
+    void refreshRecordLimit()
     const timer = setInterval(() => { void preparation.refresh() }, REFRESH_INTERVAL_MS)
     if (typeof timer.unref === 'function') timer.unref()
+    const limitTimer = setInterval(() => { void refreshRecordLimit() }, RECORD_LIMIT_SYNC_MS)
+    if (typeof limitTimer.unref === 'function') limitTimer.unref()
     return async () => {
       disposed = true
       clearInterval(timer)
+      clearInterval(limitTimer)
       listeners.clear()
       await preparation.dispose()
       await unregister()
